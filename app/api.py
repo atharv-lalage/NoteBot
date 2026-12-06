@@ -1,4 +1,4 @@
-"""FastAPI backend for the React NoteBot client."""
+"""FastAPI backend for the CourseMate AI React client."""
 
 import io
 import json
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from app.database import SessionLocal
 from app.db_models import MessageRecord
 from app.generation.answer_service import AnswerService
-from app.generation.llm_client import GeminiClient
+from app.generation.llm_client import GeminiAPIError, GeminiClient
 from app.generation.prompts import REFUSAL_MESSAGE
 from app.config import settings
 from app.ingestion.pipeline import (
@@ -32,7 +32,7 @@ from app.services.summary_service import SummaryService
 from app.schemas import Quiz, QuizScore, QuizSubmission
 from app.schemas import SearchResult
 
-app = FastAPI(title="NoteBot API", version="1.0.0")
+app = FastAPI(title="CourseMate AI API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://localhost:3000"],
@@ -378,7 +378,11 @@ def chat(document_id: str, request: ChatRequest) -> StreamingResponse:
         document_version = pinned_document.version_number
     retriever, client, _ = _services(pinned_id)
     answer_service = AnswerService(client)
-    if answer_service.classify_intent(request.question, history) == "CASUAL":
+    try:
+        intent = answer_service.classify_intent(request.question, history)
+    except GeminiAPIError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    if intent == "CASUAL":
         with SessionLocal() as session:
             assistant_message = DocumentRepository(session).add_message(
                 conversation_id,
@@ -433,7 +437,10 @@ def chat(document_id: str, request: ChatRequest) -> StreamingResponse:
                 "X-Conversation-Id": conversation_id,
             },
         )
-    search_query = answer_service.rewrite_query(request.question, history)
+    try:
+        search_query = answer_service.rewrite_query(request.question, history)
+    except GeminiAPIError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
     sources = retriever.retrieve(
         search_query,
         version_id=pinned_id,
@@ -546,7 +553,7 @@ def summary(document_id: str) -> Any:
     _, client, notes = _services(document_id)
     try:
         result = SummaryService(client).generate("\n\n".join(notes[:20]))
-    except ValueError as error:
+    except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     with SessionLocal() as session:
         DocumentRepository(session).save_asset(document_id, "summary", result.model_dump())
@@ -558,7 +565,7 @@ def flashcards(document_id: str, request: FlashcardRequest) -> list[dict[str, An
     _, client, notes = _services(document_id)
     try:
         cards = FlashcardService(client).generate("\n\n".join(notes[:20]), request.count)
-    except ValueError as error:
+    except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     with SessionLocal() as session:
         DocumentRepository(session).save_asset(
@@ -574,7 +581,7 @@ def quiz(document_id: str, request: QuizRequest) -> Quiz:
     _, client, notes = _services(document_id)
     try:
         result = QuizService(client).generate("\n\n".join(notes[:20]), request.count)
-    except ValueError as error:
+    except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     with SessionLocal() as session:
         DocumentRepository(session).save_asset(document_id, "quiz", result.model_dump())

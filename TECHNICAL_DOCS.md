@@ -1,6 +1,6 @@
-# NoteBot Technical Documentation
+# CourseMate AI Technical Documentation
 
-This document describes the current implementation of NoteBot, a personal
+This document describes the current implementation of CourseMate AI, a personal
 React/FastAPI study assistant that uses version-scoped Retrieval-Augmented
 Generation over uploaded PDF notes.
 
@@ -21,7 +21,7 @@ Generation over uploaded PDF notes.
 
 ## System overview
 
-NoteBot has four user-facing study modes:
+CourseMate AI has four user-facing study modes:
 
 1. **Chat:** streamed question answering grounded in the selected document
    version.
@@ -154,10 +154,12 @@ later.
 
 ## Generation and grounding
 
-`GeminiClient` is the only module that directly owns Gemini API calls.
+`GeminiClient` owns the shared `ChatGoogleGenerativeAI` instance used for text
+generation and the direct Google GenAI client used for embeddings.
 `AnswerService` handles intent classification, query rewriting, grounded
-prompt construction, streaming, and structured generation used by learning
-services.
+prompt construction, and streaming. Summary, flashcard, and quiz services
+compose prompt templates, the shared chat model, and `PydanticOutputParser`
+instances to return validated Pydantic outputs.
 
 For grounded questions, the prompt contains:
 
@@ -236,7 +238,9 @@ The study workspace consists of:
 
 The sidebar and PDF section have draggable resize handles. Widths are stored
 in browser local storage. The UI also stores the selected conversation and tab
-so a reload can restore the working context.
+so a reload can restore the working context. New values use the
+`coursemateai.*` key prefix. On first access, if a new key is absent, its old
+`notebot.*` value is copied to the new key and the legacy key is removed.
 
 When a newer document version exists, an old conversation remains pinned to
 its original version. The UI can start a new conversation with the latest
@@ -310,19 +314,24 @@ Configuration is centralized in `app/config.py` and loaded from `.env`:
 | Variable | Default | Purpose |
 |---|---|---|
 | `GEMINI_API_KEY` | none | Gemini authentication |
-| `CHAT_MODEL` | `gemini-3.5-flash-lite` | Chat/generation model |
+| `CHAT_MODEL` | `gemini-4-hydrogen` | Chat/generation model |
 | `EMBED_MODEL` | `gemini-embedding-001` | Embedding model |
 | `EMBEDDING_DIMENSIONS` | `3072` | pgvector dimension |
 | `CHUNK_SIZE` | `800` | Chunk character target |
 | `CHUNK_OVERLAP` | `200` | Chunk overlap |
 | `MAX_FILE_SIZE_MB` | `20` | Upload limit |
 | `MAX_RETRIES` | `3` | Transient Gemini retry limit |
-| `DATABASE_URL` | local PostgreSQL URL | Database connection |
+| `DATABASE_URL` | `postgresql+psycopg://coursemate_ai:coursemate_ai@localhost:5432/coursemate_ai` | Database connection |
 | `RETRIEVAL_CANDIDATE_K` | `16` | Initial vector candidates |
 | `RETRIEVAL_TOP_K` | `6` | Context result limit |
 | `RETRIEVAL_SIMILARITY_THRESHOLD` | `0.35` | Minimum similarity |
 | `RETRIEVAL_NEIGHBOR_WINDOW` | `1` | Adjacent chunk range |
 | `PROMPT_VERSION` | `v1` | Prompt compatibility marker |
+
+`docker-compose.yml` initializes fresh PostgreSQL volumes with the same
+`coursemate_ai` user and database. Changing these defaults does not alter an
+already initialized volume; existing installations must migrate or explicitly
+continue using their existing database configuration.
 
 ## Reliability and failure handling
 

@@ -1,8 +1,8 @@
 <div align="center">
 
-# ✦ NoteBot
+# ✦ CourseMate AI
 
-### Your PDF notes, upgraded into a grounded AI study workspace.
+### Your AI-powered study workspace.
 
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=111827)](https://react.dev/)
@@ -18,7 +18,7 @@
 > turning them into a black box.
 
 Upload a PDF, open it beside your workspace, and use the same version of your
-notes to chat, summarize, revise with flashcards, and test yourself. NoteBot
+notes to chat, summarize, revise with flashcards, and test yourself. CourseMate AI
 uses Retrieval-Augmented Generation (RAG), so answers are built from relevant
 passages in your document instead of relying only on the model's general
 knowledge.
@@ -45,10 +45,10 @@ knowledge.
        └──►  📌 Stream answer + page citations
 ```
 
-## 🧠 The idea behind NoteBot
+## 🧠 The idea behind CourseMate AI
 
 Generic chatbots can sound confident even when the answer is not in your
-material. NoteBot keeps the study session tied to a concrete document version:
+material. CourseMate AI keeps the study session tied to a concrete document version:
 
 - **Evidence first.** It retrieves relevant, page-aware chunks before it asks
   Gemini to answer.
@@ -90,13 +90,13 @@ a Gemini embedding and is stored in PostgreSQL through pgvector.
 
 ### 2. Preserve the context
 
-NoteBot separates a logical document from its immutable versions. Identical
+CourseMate AI separates a logical document from its immutable versions. Identical
 uploads reuse the existing version. Changed content becomes a new current
 version, while existing conversations keep their original scope.
 
 ### 3. Answer with sources
 
-For a question, NoteBot loads the conversation history, rewrites follow-ups
+For a question, CourseMate AI loads the conversation history, rewrites follow-ups
 when needed, retrieves version-scoped candidates, enriches results with lexical
 matches and nearby chunks, then streams a grounded Gemini response. The answer
 and its source snapshot are saved when the stream completes.
@@ -115,9 +115,9 @@ learning assets.
 |---|---|
 | **Frontend** | React 18, Vite, Lucide React |
 | **Backend** | Python, FastAPI, Uvicorn, Pydantic |
-| **AI** | Google Gemini, `gemini-embedding-001` |
+| **AI** | Gemini `gemini-4-hydrogen` for generation, `gemini-embedding-001` for embeddings |
 | **Search** | pgvector cosine search, lexical matching, neighbor expansion |
-| **Document processing** | PyMuPDF, LangChain text splitters |
+| **Document processing** | PyMuPDF, LangChain text splitters, prompt templates, Pydantic output parser |
 | **Persistence** | PostgreSQL 16, SQLAlchemy, Alembic |
 | **Local development** | Docker, Docker Compose, Pytest |
 
@@ -126,8 +126,8 @@ learning assets.
 ### The quick route
 
 ```bash
-git clone https://github.com/atharv-lalage/NoteBot.git
-cd NoteBot
+git clone https://github.com/atharv-lalage/NoteBot.git CourseMate-AI
+cd CourseMate-AI
 cp .env.example .env
 # Add your GEMINI_API_KEY to .env
 docker compose up --build
@@ -163,7 +163,7 @@ Start with the supplied `.env.example`. The most useful tuning knobs are:
 
 ```dotenv
 GEMINI_API_KEY=your_api_key_here
-CHAT_MODEL=gemini-3.5-flash-lite
+CHAT_MODEL=gemini-4-hydrogen
 EMBED_MODEL=gemini-embedding-001
 CHUNK_SIZE=800
 CHUNK_OVERLAP=200
@@ -173,10 +173,20 @@ RETRIEVAL_SIMILARITY_THRESHOLD=0.35
 RETRIEVAL_NEIGHBOR_WINDOW=1
 ```
 
+The default local PostgreSQL database is now `coursemate_ai`, with the
+`coursemate_ai` user. Existing installations keep the database and credentials
+already stored in their PostgreSQL volume; changing Compose environment values
+does not migrate that data or update the initialized cluster. Back up existing
+data and migrate it to the new role/database, or deliberately configure a
+fresh local database before switching. To keep an existing local database
+temporarily, set `DATABASE_URL` in `.env` to its existing connection URL;
+Compose uses that override while retaining the new defaults for fresh setups.
+Do not remove the PostgreSQL volume as a shortcut.
+
 ## 🗂️ Project map
 
 ```text
-NoteBot/
+CourseMate-AI/
 ├── app/
 │   ├── api.py              # Routes, validation, streaming responses
 │   ├── ingestion/          # PDF loading and chunking
@@ -220,11 +230,11 @@ npm run build
   persistence model, API behavior, and design decisions.
 - [Requirements and design](docs/requirements-and-design.md) — scope,
   requirements, data model, and evaluation plan.
-- [Interview Q&A](NoteBot_Interview_QA.md) — project discussion notes.
+- [Interview Q&A](CourseMate_AI_Interview_QA.md) — project discussion notes.
 
 ## ⚠️ Project scope
 
-NoteBot is a personal learning project—not a multi-user production service.
+CourseMate AI is a personal learning project—not a multi-user production service.
 OCR, authentication, sharing, and production monitoring are intentionally out
 of scope today. Keep API keys in `.env`, never commit secrets, and verify any
 generated answer against its cited PDF page.

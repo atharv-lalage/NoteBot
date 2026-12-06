@@ -3,10 +3,9 @@
 from collections.abc import Iterator
 
 from google.genai import types
-from google.genai.errors import ClientError, ServerError
 
 from app.config import settings
-from app.generation.llm_client import GeminiClient
+from app.generation.llm_client import GeminiAPIError, GeminiClient
 from app.generation.prompts import (
     CASUAL_SYSTEM_INSTRUCTION,
     GROUNDING_SYSTEM_INSTRUCTION,
@@ -63,10 +62,8 @@ class AnswerService:
             for chunk in response:
                 if chunk.text:
                     yield chunk.text
-        except (ClientError, ServerError) as error:
-            raise RuntimeError(
-                "The Gemini model is temporarily unavailable. Please try again in a moment."
-            ) from error
+        except GeminiAPIError as error:
+            raise RuntimeError(str(error)) from error
 
     def stream_answer(self, question: str, sources: list[SearchResult], history: str = "") -> Iterator[str]:
         if not sources:
@@ -83,10 +80,8 @@ class AnswerService:
             for chunk in response:
                 if chunk.text:
                     yield chunk.text
-        except (ClientError, ServerError) as error:
-            raise RuntimeError(
-                "The Gemini model is temporarily unavailable. Please try again in a moment."
-            ) from error
+        except GeminiAPIError as error:
+            raise RuntimeError(str(error)) from error
 
     def answer(self, question: str, sources: list[SearchResult], history: str = "") -> ChatResponse:
         content = self.validate_answer("".join(self.stream_answer(question, sources, history)))

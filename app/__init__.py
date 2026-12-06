@@ -1,1 +1,1 @@
-"""NoteBot application package."""
+"""CourseMate AI application package."""

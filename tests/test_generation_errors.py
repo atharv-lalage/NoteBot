@@ -1,15 +1,17 @@
 from types import SimpleNamespace
 
-from google.genai.errors import ServerError
-
 from app.generation.answer_service import AnswerService
+from app.generation.llm_client import GeminiAPIError
 from app.schemas import SearchResult
 
 
 class UnavailableClient:
     def stream(self, **kwargs: object) -> list[SimpleNamespace]:
         def failing_stream() -> object:
-            raise ServerError(503, {"error": {"message": "temporarily unavailable"}})
+            raise GeminiAPIError(
+                "The Gemini model is temporarily unavailable. "
+                "Please try again in a moment."
+            )
             yield  # pragma: no cover
 
         return failing_stream()

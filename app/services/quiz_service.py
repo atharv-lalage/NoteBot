@@ -1,40 +1,46 @@
 """Quiz generation and scoring use case."""
 
 import re
-from typing import Iterable
 
-from google.genai import types
+from langchain_core.output_parsers import PydanticOutputParser
+from langchain_core.prompts import PromptTemplate
 
-from app.config import settings
 from app.generation.llm_client import GeminiClient
 from app.schemas import Quiz, QuizQuestion, QuizScore
-from app.services.structured_output import parse_json_object, response_schema
+from app.services.structured_output import invoke_output_chain
+
+_QUIZ_PROMPT = PromptTemplate.from_template(
+    """Generate exactly {count} quiz questions from these notes. Mix multiple_choice
+and short_answer questions. Each question must include question, question_type,
+options, correct_answer, explanation, difficulty, and source_pages. For short_answer,
+use an empty options array. source_pages must contain only integer page numbers from
+the [Document page N] markers, never emails or other text. Every correct answer must
+be supported by the notes.
+Follow these output-format instructions exactly:
+{format_instructions}
+
+NOTES:
+{notes}"""
+)
 
 
 class QuizService:
     def __init__(self, client: GeminiClient):
         self.client = client
+        self.parser = PydanticOutputParser(pydantic_object=Quiz)
 
     def generate(self, notes: str, count: int = 5) -> Quiz:
-        prompt = (
-            f"Generate exactly {count} quiz questions from these notes as JSON with a "
-            "questions array. Mix multiple_choice and short_answer questions. Each "
-            "question must include question, question_type, options, correct_answer, "
-            "explanation, difficulty, and source_pages. For short_answer, use an empty "
-            "options array. source_pages must contain only integer page numbers from "
-            "the [Document page N] markers, never emails or other text. Every correct "
-            "answer must be supported by the notes. NOTES:\n"
-            f"{notes}"
+        chain = _QUIZ_PROMPT | self.client.model | self.parser
+        quiz = invoke_output_chain(
+            self.client,
+            chain,
+            {
+                "count": count,
+                "notes": notes,
+                "format_instructions": self.parser.get_format_instructions(),
+            },
+            "Quiz",
         )
-        response = self.client.generate(
-            model=settings.chat_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=response_schema(Quiz),
-            ),
-        )
-        quiz = parse_json_object(response.text or "", Quiz)
         if len(quiz.questions) != count:
             raise ValueError(f"Generated quiz must contain exactly {count} questions")
         for question in quiz.questions:

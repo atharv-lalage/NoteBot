@@ -12,7 +12,7 @@ load_dotenv()
 @dataclass(frozen=True)
 class Settings:
     gemini_api_key: Optional[str] = os.getenv("GEMINI_API_KEY")
-    chat_model: str = os.getenv("CHAT_MODEL", "gemini-3.5-flash-lite")
+    chat_model: str = os.getenv("CHAT_MODEL", "gemini-4-hydrogen")
     embedding_model: str = os.getenv("EMBED_MODEL", "gemini-embedding-001")
     max_retries: int = int(os.getenv("MAX_RETRIES", "3"))
     chunk_size: int = int(os.getenv("CHUNK_SIZE", "800"))
@@ -20,7 +20,7 @@ class Settings:
     max_file_size_mb: int = int(os.getenv("MAX_FILE_SIZE_MB", "20"))
     database_url: str = os.getenv(
         "DATABASE_URL",
-        "postgresql+psycopg://notebot:notebot@localhost:5432/notebot",
+        "postgresql+psycopg://coursemate_ai:coursemate_ai@localhost:5432/coursemate_ai",
     )
     embedding_dimensions: int = int(os.getenv("EMBEDDING_DIMENSIONS", "3072"))
     retrieval_candidate_k: int = int(os.getenv("RETRIEVAL_CANDIDATE_K", "16"))

@@ -1,1 +1,1 @@
-"""Tests for NoteBot."""
+"""Tests for CourseMate AI."""

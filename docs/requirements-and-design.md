@@ -1,19 +1,19 @@
-# NoteBot — Requirements and Project Design
+# CourseMate AI — Requirements and Project Design
 
 ## 1. Project identity
 
-**Title:** NoteBot: A Grounded AI Study Assistant for PDF Notes
+**Title:** CourseMate AI: A Grounded AI Study Assistant for PDF Notes
 
 **Project type:** Personal software project and learning project.
 
 **Problem statement:** Students often have useful course notes in PDFs but
 must manually search, summarize, and convert them into study material. Generic
 chatbots can answer fluently while inventing information that is not present
-in the notes. NoteBot provides one persistent workspace for asking questions,
+in the notes. CourseMate AI provides one persistent workspace for asking questions,
 reading source PDFs, generating summaries, creating flashcards, and taking
 quizzes from grounded document context.
 
-**Primary objective:** Build a reliable, easy-to-use study assistant that
+**Primary objective:** Build a reliable, easy-to-use AI-powered study workspace that
 turns a PDF into searchable context and produces answers with transparent
 source attribution.
 
@@ -58,18 +58,18 @@ source attribution.
 flowchart LR
     Student((Student))
     Maintainer((Developer / Maintainer))
-    NoteBot[NoteBot personal workspace]
+    CourseMateAI[CourseMate AI personal workspace]
     Gemini[Gemini API]
     Database[(PostgreSQL + pgvector)]
 
-    Student -->|Upload PDF| NoteBot
-    Student -->|Read PDF and ask questions| NoteBot
-    Student -->|Generate summary, cards, quiz| NoteBot
-    Student -->|Restore or delete saved items| NoteBot
-    NoteBot -->|Extract, chunk, embed| Database
-    NoteBot -->|Retrieve context and generate output| Gemini
-    NoteBot -->|Persist conversations and assets| Database
-    Maintainer -->|Configure and evaluate| NoteBot
+    Student -->|Upload PDF| CourseMateAI
+    Student -->|Read PDF and ask questions| CourseMateAI
+    Student -->|Generate summary, cards, quiz| CourseMateAI
+    Student -->|Restore or delete saved items| CourseMateAI
+    CourseMateAI -->|Extract, chunk, embed| Database
+    CourseMateAI -->|Retrieve context and generate output| Gemini
+    CourseMateAI -->|Persist conversations and assets| Database
+    Maintainer -->|Configure and evaluate| CourseMateAI
 ```
 
 ## 3. Functional requirements
@@ -229,9 +229,15 @@ validity on a labeled document/question fixture.
 The current compatibility baseline retains:
 
 - `google-genai>=1.47.0`
+- `langchain-core`
+- `langchain-google-genai`
 - `langchain-text-splitters>=0.3.11`
 - FastAPI, SQLAlchemy, Alembic, pgvector, PyMuPDF, NumPy, and the supporting
   packages listed in [`requirements.txt`](../requirements.txt).
+
+Text generation defaults to `gemini-4-hydrogen`; embeddings remain on
+`gemini-embedding-001`. Both model settings are configurable through
+environment variables.
 
 ## 10. Current limitations and future work
 

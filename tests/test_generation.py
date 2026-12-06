@@ -40,13 +40,20 @@ def test_empty_retrieval_returns_exact_refusal() -> None:
 
 
 def test_grounded_prompt_separates_document_content() -> None:
-    prompt = chat_prompt(format_context([source()]), "", "What do operating systems manage?")
+    prompt = chat_prompt(
+        format_context([source()]),
+        "USER: Explain operating systems.",
+        "What do operating systems manage?",
+    )
 
     assert "DOCUMENT EXCERPTS" in prompt
     assert "Operating systems manage computer resources." in prompt
+    assert "USER: Explain operating systems." in prompt
+    assert "What do operating systems manage?" in prompt
     assert "doc-page_12-chunk_0" not in prompt
     assert "Never include" in GROUNDING_SYSTEM_INSTRUCTION
     assert "The answer is" in prompt
+    assert REFUSAL_MESSAGE in GROUNDING_SYSTEM_INSTRUCTION
 
 
 def test_query_rewriting_uses_conversation_history() -> None:

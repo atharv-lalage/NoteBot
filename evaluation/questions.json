@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "description": "Initial NoteBot evaluation questions. Replace document_id with a fixture document before automated scoring.",
+  "description": "Initial CourseMate AI evaluation questions. Replace document_id with a fixture document before automated scoring.",
   "questions": [
     {
       "id": "direct-fact-001",

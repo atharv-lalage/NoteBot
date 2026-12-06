@@ -1,4 +1,6 @@
 google-genai>=1.47.0
+langchain-core
+langchain-google-genai
 langchain-text-splitters>=0.3.11
 PyMuPDF>=1.24.0
 numpy>=2.0.0

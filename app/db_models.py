@@ -1,4 +1,4 @@
-"""SQLAlchemy persistence models for NoteBot."""
+"""SQLAlchemy persistence models for CourseMate AI."""
 
 from datetime import datetime
 from typing import List, Optional

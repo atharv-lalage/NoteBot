@@ -1,4 +1,4 @@
-"""Run a deterministic comparison of NoteBot chunking configurations."""
+"""Run a deterministic comparison of CourseMate AI chunking configurations."""
 
 import json
 from pathlib import Path
