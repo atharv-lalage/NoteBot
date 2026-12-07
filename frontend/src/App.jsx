@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, FileText, Menu, MessageCircle, RefreshCw, Sparkles, Trash2, Upload, WandSparkles, ClipboardCheck, Eye, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import { createConversation, deleteConversation, deleteDocument, documentFileUrl, generateFlashcards, generateQuiz, generateSummary, getConversation, listAssets, listConversations, listDocuments, listVersions, scoreQuiz, sendMessage, uploadDocument } from "./api";
 
 function getStoredPreference(name) {
@@ -406,7 +407,60 @@ function App() {
               {(newVersionNotice || pinnedVersionIsOutdated) && <div className="version-notice"><div><strong>New version available: {latestVersion.name || latestVersion.filename} v{latestVersion.version_number}</strong>{pinnedVersionIsOutdated && <p>This conversation is using {selected.name || selected.filename} v{pinnedVersion.version_number}. A newer version is available.</p>}</div><div className="version-actions"><button className="secondary-button" onClick={() => setNewVersionNotice(null)}>Continue with v{pinnedVersion?.version_number || latestVersion.version_number}</button><button className="primary-button" onClick={startNewChatWithLatest} disabled={busy}>Start new chat with v{latestVersion.version_number}</button><button className="secondary-button" disabled title="Version comparison is coming soon">Compare versions</button></div></div>}
               <nav className="tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle size={16} /> Chat</button><button className={pdfOpen ? "active" : ""} onClick={togglePdf}><Eye size={16} /> Read PDF</button><button className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}><WandSparkles size={16} /> Summary</button><button className={tab === "flashcards" ? "active" : ""} onClick={() => setTab("flashcards")}><Sparkles size={16} /> Flashcards</button><button className={tab === "quiz" ? "active" : ""} onClick={() => { setTab("quiz"); setPdfOpen(false); }}><ClipboardCheck size={16} /> Quiz</button></nav>
               {error && <div className="error">{error}</div>}
-              {tab === "chat" && <div className="chat-layout"><div className="chat-panel"><div className="messages" ref={messagesContainerRef}>{!messages.length && <div className="chat-empty"><div className="empty-orb"><MessageCircle size={25} /></div><p className="eyebrow">YOUR STUDY COPILOT</p><h2>What would you like to learn?</h2><p>Ask a question, clarify a concept, or use one of the suggestions below.</p><div className="prompt-grid"><button onClick={() => setQuestion("Give me a concise overview of these notes.")}>Give me an overview</button><button onClick={() => setQuestion("What are the most important concepts?")}>Key concepts</button><button onClick={() => setQuestion("Explain the hardest topic simply.")}>Explain simply</button></div></div>}{messages.map((message, index) => <div key={index} className={`message ${message.role}`}><div className="avatar">{message.role === "user" ? "Y" : "C"}</div><div className="message-card"><span className="message-label">{message.role === "user" ? "You" : "CourseMate AI"}</span><p>{message.content || "Thinking..."}</p>{message.citations?.length > 0 && <details className="sources"><summary>Sources <span>{message.citations.length}</span></summary><div className="source-list">{message.citations.map((citation) => <div className="source-entry" key={`${citation.chunk_id}-${citation.page_number}`}><strong>Source: {citation.document_name}</strong><span>Version: {citation.version_number}</span><span>Page: {citation.page_number}</span></div>)}</div></details>}</div></div>)}</div><form className="composer" onSubmit={handleChat}><input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question about your notes..." disabled={busy} /><button disabled={busy || !question.trim()}><Sparkles size={17} /></button></form></div></div>}
+              {tab === "chat" && (
+                <div className="chat-layout">
+                  <div className="chat-panel">
+                    <div className="messages" ref={messagesContainerRef}>
+                      {!messages.length && (
+                        <div className="chat-empty">
+                          <div className="empty-orb"><MessageCircle size={25} /></div>
+                          <p className="eyebrow">YOUR STUDY COPILOT</p>
+                          <h2>What would you like to learn?</h2>
+                          <p>Ask a question, clarify a concept, or use one of the suggestions below.</p>
+                          <div className="prompt-grid">
+                            <button onClick={() => setQuestion("Give me a concise overview of these notes.")}>Give me an overview</button>
+                            <button onClick={() => setQuestion("What are the most important concepts?")}>Key concepts</button>
+                            <button onClick={() => setQuestion("Explain the hardest topic simply.")}>Explain simply</button>
+                          </div>
+                        </div>
+                      )}
+                      {messages.map((message, index) => (
+                        <div key={index} className={`message ${message.role}`}>
+                          <div className="avatar">{message.role === "user" ? "Y" : "C"}</div>
+                          <div className="message-card">
+                            <span className="message-label">{message.role === "user" ? "You" : "CourseMate AI"}</span>
+                            {message.role === "assistant" ? (
+                              <div className="message-content assistant-content">
+                                <ReactMarkdown>{message.content || "Thinking..."}</ReactMarkdown>
+                              </div>
+                            ) : (
+                              <div className="message-content user-content">{message.content}</div>
+                            )}
+                            {message.citations?.length > 0 && (
+                              <details className="sources">
+                                <summary>Sources <span>{message.citations.length}</span></summary>
+                                <div className="source-list">
+                                  {message.citations.map((citation) => (
+                                    <div className="source-entry" key={`${citation.chunk_id}-${citation.page_number}`}>
+                                      <strong>Source: {citation.document_name}</strong>
+                                      <span>Version: {citation.version_number}</span>
+                                      <span>Page: {citation.page_number}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <form className="composer" onSubmit={handleChat}>
+                      <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question about your notes..." disabled={busy} />
+                      <button disabled={busy || !question.trim()}><Sparkles size={17} /></button>
+                    </form>
+                  </div>
+                </div>
+              )}
               {tab === "summary" && <div className="tool-panel"><div className="tool-title"><WandSparkles size={22} /><div><h2>Document summary</h2><p>Turn your notes into a concise study guide.</p></div></div><button className="primary-button" onClick={runSummary} disabled={busy}>{busy ? "Analyzing..." : "Generate summary"}</button>{assetHistory("summary").length > 0 && <div className="asset-history"><strong>Saved summaries</strong>{assetHistory("summary").map((asset) => <button className={asset.id === savedAssetId ? "asset-item active" : "asset-item"} key={asset.id} onClick={() => openSavedAsset(asset)}>Summary — {asset.document_name} v{asset.version_number}<small>{new Date(asset.created_at).toLocaleString()}</small></button>)}</div>}{summary && <div className="result"><h2>{summary.title}</h2><p>{summary.summary}</p><h3>Key topics</h3><ul>{summary.key_topics.map((item) => <li key={item}>{item}</li>)}</ul><h3>Study tips</h3><ul>{summary.study_tips.map((item) => <li key={item}>{item}</li>)}</ul></div>}</div>}
               {tab === "flashcards" && <div className="tool-panel"><div className="tool-title"><Sparkles size={22} /><div><h2>Flashcards</h2><p>Practice the most important concepts in your notes.</p></div></div><div className="control-row"><label>Cards <select value={cardCount} onChange={(event) => setCardCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((count) => <option key={count}>{count}</option>)}</select></label><button className="primary-button" onClick={runFlashcards} disabled={busy}>{busy ? "Creating..." : "Generate cards"}</button></div>{assetHistory("flashcards").length > 0 && <div className="asset-history"><strong>Saved flashcard sets</strong>{assetHistory("flashcards").map((asset) => <button className={asset.id === savedAssetId ? "asset-item active" : "asset-item"} key={asset.id} onClick={() => openSavedAsset(asset)}>Flashcards — {asset.document_name} v{asset.version_number}<small>{new Date(asset.created_at).toLocaleString()}</small></button>)}</div>}<div className="cards">{flashcards.map((card, index) => <article className="card" key={index}><span className={`difficulty ${card.difficulty}`}>{card.difficulty}</span><h3>{card.question}</h3><div className="answer">{card.answer}</div></article>)}</div></div>}
               {tab === "quiz" && <div className="tool-panel"><div className="tool-title"><ClipboardCheck size={22} /><div><h2>Quiz</h2><p>Check your understanding with multiple-choice and short-answer questions.</p></div></div>{!quiz && <button className="primary-button" onClick={runQuiz} disabled={busy}>{busy ? "Creating..." : "Generate quiz"}</button>}{assetHistory("quiz").length > 0 && <div className="asset-history"><strong>Saved quizzes</strong>{assetHistory("quiz").map((asset) => <span key={asset.id}>Quiz — {asset.document_name} v{asset.version_number}</span>)}</div>}{quiz && <form onSubmit={submitQuiz}><div className="quiz-list">{quiz.questions.map((item, index) => <article className="result quiz-question" key={index}><span className={`difficulty ${item.difficulty}`}>{item.difficulty} · {item.question_type.replace("_", " ")}</span><h3>{index + 1}. {item.question}</h3>{item.question_type === "multiple_choice" ? item.options.map((option) => <label className="quiz-option" key={option}><input type="radio" name={`question-${index}`} value={option} checked={quizAnswers[index] === option} onChange={(event) => setQuizAnswers({ ...quizAnswers, [index]: event.target.value })} /> {option}</label>) : <input className="short-answer" value={quizAnswers[index] || ""} onChange={(event) => setQuizAnswers({ ...quizAnswers, [index]: event.target.value })} placeholder="Your answer" />}<small>Source pages: {item.source_pages.join(", ")}</small></article>)}</div><button className="primary-button" type="submit" disabled={busy}>{busy ? "Scoring..." : "Submit quiz"}</button>{quizScore && <div className="result"><h2>Score: {quizScore.score}/{quizScore.total}</h2><p>{quizScore.percentage}% correct</p></div>}</form>}</div>}

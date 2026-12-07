@@ -98,12 +98,19 @@ class DocumentRepository:
         self.session.refresh(version)
         return version
 
-    def get_chunk_texts(self, version_id: object) -> list[str]:
-        chunks = self.session.scalars(
+    def get_chunk_texts(
+        self, version_id: object, *, limit: Optional[int] = None
+    ) -> list[str]:
+        statement = (
             select(ChunkRecord)
             .where(ChunkRecord.document_version_id == UUID(str(version_id)))
             .order_by(ChunkRecord.page_number, ChunkRecord.chunk_index)
         )
+        if limit is not None:
+            if limit < 1:
+                raise ValueError("limit must be positive")
+            statement = statement.limit(limit)
+        chunks = self.session.scalars(statement)
         return [f"[Document page {chunk.page_number}]\n{chunk.content}" for chunk in chunks]
 
     def _build_record(
@@ -350,10 +357,13 @@ class DocumentRepository:
         sources: Optional[list[object]] = None,
         document_version: int = 1,
         status: str = "pending",
+        conversation_record: Optional[ConversationRecord] = None,
     ) -> MessageRecord:
-        conversation = self.get_conversation(conversation_id)
+        conversation = conversation_record or self.get_conversation(conversation_id)
         if conversation is None:
             raise ValueError("Conversation was not found")
+        if conversation.id != UUID(str(conversation_id)):
+            raise ValueError("Conversation does not match the requested ID")
         message = MessageRecord(
             conversation_id=UUID(str(conversation_id)),
             role=role,

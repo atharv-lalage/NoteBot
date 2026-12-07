@@ -69,7 +69,7 @@ export async function deleteConversation(conversationId) {
 
 export async function sendMessage(conversationId, question, onToken) {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 30000);
+  const timeout = window.setTimeout(() => controller.abort(), 120000);
   try {
     const response = await request(`/conversations/${conversationId}/messages`, {
       method: "POST",
@@ -97,7 +97,7 @@ export async function sendMessage(conversationId, question, onToken) {
     };
   } catch (error) {
     if (error.name === "AbortError") {
-      throw new Error("The AI service did not respond within 30 seconds. Please try again.");
+      throw new Error("The AI service did not respond within 120 seconds. Please try again.");
     }
     throw error;
   } finally {

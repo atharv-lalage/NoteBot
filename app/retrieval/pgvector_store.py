@@ -1,15 +1,33 @@
 """Persistent pgvector retrieval with filtering and citation metadata."""
 
 from collections.abc import Sequence
+import re
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, literal_column, or_, select
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.db_models import ChunkRecord, DocumentVersionRecord
 from app.schemas import SearchResult
+
+_ENGLISH = literal_column("'english'")
+_LEXICAL_STOP_WORDS = {
+    "a", "about", "after", "again", "all", "also", "am", "an", "and",
+    "any", "are", "as", "at", "be", "because", "been", "before", "being",
+    "between", "both", "but", "by", "can", "could", "did", "do", "does",
+    "doing", "down", "during", "each", "few", "for", "from", "further",
+    "had", "has", "have", "having", "he", "her", "here", "hers", "him",
+    "his", "how", "i", "if", "in", "into", "is", "it", "its", "me",
+    "more", "most", "my", "no", "nor", "not", "of", "off", "on", "once",
+    "only", "or", "other", "our", "out", "over", "own", "same", "she",
+    "should", "so", "some", "such", "than", "that", "the", "their",
+    "them", "then", "there", "these", "they", "this", "those", "through",
+    "to", "too", "under", "until", "up", "very", "was", "we", "were",
+    "what", "when", "where", "which", "who", "why", "with", "would",
+    "you", "your",
+}
 
 
 def _result(record: ChunkRecord, score: float) -> SearchResult:
@@ -34,6 +52,17 @@ def _result(record: ChunkRecord, score: float) -> SearchResult:
         version_number=version_number,
         citation=citation,
     )
+
+
+def _lexical_terms(query_text: Optional[str]) -> list[str]:
+    if not query_text:
+        return []
+    terms = dict.fromkeys(
+        term
+        for term in re.findall(r"[^\W_]+", query_text.casefold())
+        if len(term) >= 2 and term not in _LEXICAL_STOP_WORDS
+    )
+    return list(terms)[:8]
 
 
 class PgVectorStore:
@@ -80,6 +109,11 @@ class PgVectorStore:
 
         candidate_rows = self.session.execute(
             select(ChunkRecord, (1 - distance).label("similarity"))
+            .options(
+                joinedload(ChunkRecord.version).joinedload(
+                    DocumentVersionRecord.document
+                )
+            )
             .join(
                 DocumentVersionRecord,
                 DocumentVersionRecord.id == ChunkRecord.document_version_id,
@@ -94,68 +128,92 @@ class PgVectorStore:
             for record, score in candidate_rows
             if float(score) >= self.similarity_threshold
         ]
-        if not candidates:
-            return []
+        limit = min(top_k if top_k is not None else self.top_k, self.candidate_k)
+        if limit < 1:
+            raise ValueError("top_k must be positive")
 
-        selected: dict[str, tuple[ChunkRecord, float]] = {
-            record.id: (record, score) for record, score in candidates
-        }
-        lexical_terms = {
-            term.strip("?!.,:;()[]{}\"'").lower()
-            for term in (query_text or "").split()
-            if len(term.strip("?!.,:;()[]{}\"'")) >= 4
-        }
-        lexical_terms.difference_update(
-            {"what", "which", "where", "when", "that", "this", "from", "with", "does"}
-        )
-        if lexical_terms:
-            lexical_matches = self.session.scalars(
+        selected = list(candidates[:limit])
+        selected_ids = {record.id for record, _ in selected}
+
+        if len(selected) < limit:
+            lexical_terms = _lexical_terms(query_text)
+            if lexical_terms:
+                search_vector = func.to_tsvector(_ENGLISH, ChunkRecord.content)
+                search_query = func.websearch_to_tsquery(
+                    _ENGLISH, " OR ".join(lexical_terms)
+                )
+                lexical_rank = func.ts_rank_cd(search_vector, search_query)
+                lexical_rows = self.session.execute(
+                    select(ChunkRecord, lexical_rank.label("lexical_rank"))
+                    .options(
+                        joinedload(ChunkRecord.version).joinedload(
+                            DocumentVersionRecord.document
+                        )
+                    )
+                    .join(
+                        DocumentVersionRecord,
+                        DocumentVersionRecord.id == ChunkRecord.document_version_id,
+                    )
+                    .where(
+                        and_(
+                            ChunkRecord.document_version_id == UUID(str(version_id)),
+                            ChunkRecord.embedding.is_not(None),
+                            DocumentVersionRecord.status == "ready",
+                            search_vector.op("@@")(search_query),
+                        )
+                    )
+                    .order_by(
+                        lexical_rank.desc(),
+                        ChunkRecord.page_number,
+                        ChunkRecord.chunk_index,
+                    )
+                    .limit(self.candidate_k)
+                ).all()
+                for record, score in lexical_rows:
+                    if record.id not in selected_ids:
+                        selected.append((record, float(score)))
+                        selected_ids.add(record.id)
+                    if len(selected) == limit:
+                        break
+
+        if len(selected) < limit and self.neighbor_window and candidates:
+            neighbor_conditions = [
+                and_(
+                    ChunkRecord.page_number == record.page_number,
+                    ChunkRecord.chunk_index
+                    >= record.chunk_index - self.neighbor_window,
+                    ChunkRecord.chunk_index
+                    <= record.chunk_index + self.neighbor_window,
+                )
+                for record, _ in candidates
+            ]
+            neighbors = self.session.execute(
                 select(ChunkRecord)
+                .options(
+                    joinedload(ChunkRecord.version).joinedload(
+                        DocumentVersionRecord.document
+                    )
+                )
+                .join(
+                    DocumentVersionRecord,
+                    DocumentVersionRecord.id == ChunkRecord.document_version_id,
+                )
                 .where(
                     and_(
                         ChunkRecord.document_version_id == UUID(str(version_id)),
                         ChunkRecord.embedding.is_not(None),
-                        or_(
-                            *[
-                                ChunkRecord.content.ilike(f"%{term}%")
-                                for term in lexical_terms
-                            ]
-                        ),
-                    )
-                )
-            ).all()
-            lexical_score = max(score for _, score in candidates) + 0.001
-            selected.update(
-                {
-                    record.id: (record, lexical_score)
-                    for record in lexical_matches
-                }
-            )
-        if self.neighbor_window:
-            neighbor_conditions = []
-            for record, score in candidates:
-                neighbor_conditions.append(
-                    and_(
-                        ChunkRecord.document_version_id == record.document_version_id,
-                        ChunkRecord.page_number == record.page_number,
-                        ChunkRecord.chunk_index >= record.chunk_index - self.neighbor_window,
-                        ChunkRecord.chunk_index <= record.chunk_index + self.neighbor_window,
-                    )
-                )
-            neighbors = self.session.scalars(
-                select(ChunkRecord)
-                .where(
-                    and_(
-                        ChunkRecord.embedding.is_not(None),
+                        DocumentVersionRecord.status == "ready",
                         or_(*neighbor_conditions),
                     )
                 )
-            ).all()
-            candidate_scores = {record.id: score for record, score in candidates}
+                .order_by(ChunkRecord.page_number, ChunkRecord.chunk_index)
+                .limit(self.candidate_k * (2 * self.neighbor_window + 1))
+            ).scalars().all()
             for record in neighbors:
-                if record.id not in selected:
-                    selected[record.id] = (record, candidate_scores.get(record.id, 0.0))
+                if record.id not in selected_ids:
+                    selected.append((record, 0.0))
+                    selected_ids.add(record.id)
+                if len(selected) == limit:
+                    break
 
-        ranked = sorted(selected.values(), key=lambda item: item[1], reverse=True)
-        limit = top_k if top_k is not None else self.top_k
-        return [_result(record, score) for record, score in ranked[:limit]]
+        return [_result(record, score) for record, score in selected]

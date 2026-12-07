@@ -144,15 +144,13 @@ def _message_response(message: Any) -> dict[str, Any]:
     }
 
 
-def _services(document_id: str) -> tuple[Retriever, GeminiClient, list[str]]:
+def _generation_inputs(version_id: str) -> tuple[GeminiClient, list[str]]:
     with SessionLocal() as session:
         repository = DocumentRepository(session)
-        if repository.get_ready(document_id) is None:
+        if repository.get_ready(version_id) is None:
             raise HTTPException(status_code=409, detail="Document is not ready.")
-        client = GeminiClient()
-        retriever = Retriever(EmbeddingService(client), PgVectorStore(session))
-        notes = repository.get_chunk_texts(document_id)
-        return retriever, client, notes
+        notes = repository.get_chunk_texts(version_id, limit=20)
+    return GeminiClient(), notes
 
 
 @app.get("/api/health")
@@ -346,42 +344,45 @@ def delete_document(document_id: str) -> None:
 
 @app.post("/api/documents/{document_id}/chat")
 def chat(document_id: str, request: ChatRequest) -> StreamingResponse:
+    return _stream_chat(request, document_id)
+
+
+def _stream_chat(
+    request: ChatRequest, requested_version_id: Optional[str] = None
+) -> StreamingResponse:
     with SessionLocal() as session:
         repository = DocumentRepository(session)
         conversation = repository.get_conversation(request.conversation_id)
         if conversation is None:
             raise HTTPException(status_code=404, detail="Conversation was not found.")
-        requested_version = repository.get_version(document_id)
-        if requested_version is None:
-            raise HTTPException(status_code=404, detail="Document version was not found.")
-        if requested_version.document_id != conversation.document_id:
-            raise HTTPException(
-                status_code=409,
-                detail="Conversation is not pinned to the requested document.",
-            )
+        if requested_version_id is not None:
+            requested_version = repository.get_version(requested_version_id)
+            if requested_version is None:
+                raise HTTPException(
+                    status_code=404, detail="Document version was not found."
+                )
+            if requested_version.document_id != conversation.document_id:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Conversation is not pinned to the requested document.",
+                )
         pinned_id = str(conversation.document_version_id)
-        try:
-            conversation = repository.create_conversation(pinned_id, request.conversation_id)
-        except ValueError as error:
-            raise HTTPException(status_code=409, detail=str(error)) from error
+        pinned_document = repository.get_ready(pinned_id)
+        if pinned_document is None:
+            raise HTTPException(status_code=409, detail="Document is not ready.")
         history = repository.get_conversation_history(conversation.id)
+        conversation_id = str(conversation.id)
+        document_version = pinned_document.version_number
         repository.add_message(
             conversation.id,
             "user",
             request.question,
             status="completed",
+            conversation_record=conversation,
         )
-        conversation_id = str(conversation.id)
-        pinned_document = repository.get_ready(pinned_id)
-        if pinned_document is None:
-            raise HTTPException(status_code=409, detail="Document is not ready.")
-        document_version = pinned_document.version_number
-    retriever, client, _ = _services(pinned_id)
+    client = GeminiClient()
     answer_service = AnswerService(client)
-    try:
-        intent = answer_service.classify_intent(request.question, history)
-    except GeminiAPIError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+    intent = answer_service.classify_intent(request.question, history)
     if intent == "CASUAL":
         with SessionLocal() as session:
             assistant_message = DocumentRepository(session).add_message(
@@ -441,11 +442,13 @@ def chat(document_id: str, request: ChatRequest) -> StreamingResponse:
         search_query = answer_service.rewrite_query(request.question, history)
     except GeminiAPIError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
-    sources = retriever.retrieve(
-        search_query,
-        version_id=pinned_id,
-        k=settings.retrieval_top_k,
-    )
+    with SessionLocal() as session:
+        retriever = Retriever(EmbeddingService(client), PgVectorStore(session))
+        sources = retriever.retrieve(
+            search_query,
+            version_id=pinned_id,
+            k=settings.retrieval_top_k,
+        )
     citation_sources = _unique_sources(sources)
 
     def generate() -> Iterator[str]:
@@ -540,19 +543,14 @@ def send_conversation_message(
 ) -> StreamingResponse:
     if request.conversation_id != conversation_id:
         raise HTTPException(status_code=409, detail="Conversation ID mismatch.")
-    with SessionLocal() as session:
-        conversation = DocumentRepository(session).get_conversation(conversation_id)
-        if conversation is None:
-            raise HTTPException(status_code=404, detail="Conversation was not found.")
-        version_id = str(conversation.document_version_id)
-    return chat(version_id, request)
+    return _stream_chat(request)
 
 
 @app.post("/api/documents/{document_id}/summary")
 def summary(document_id: str) -> Any:
-    _, client, notes = _services(document_id)
+    client, notes = _generation_inputs(document_id)
     try:
-        result = SummaryService(client).generate("\n\n".join(notes[:20]))
+        result = SummaryService(client).generate("\n\n".join(notes))
     except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     with SessionLocal() as session:
@@ -562,9 +560,9 @@ def summary(document_id: str) -> Any:
 
 @app.post("/api/documents/{document_id}/flashcards")
 def flashcards(document_id: str, request: FlashcardRequest) -> list[dict[str, Any]]:
-    _, client, notes = _services(document_id)
+    client, notes = _generation_inputs(document_id)
     try:
-        cards = FlashcardService(client).generate("\n\n".join(notes[:20]), request.count)
+        cards = FlashcardService(client).generate("\n\n".join(notes), request.count)
     except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     with SessionLocal() as session:
@@ -578,9 +576,9 @@ def flashcards(document_id: str, request: FlashcardRequest) -> list[dict[str, An
 
 @app.post("/api/documents/{document_id}/quiz", response_model=Quiz)
 def quiz(document_id: str, request: QuizRequest) -> Quiz:
-    _, client, notes = _services(document_id)
+    client, notes = _generation_inputs(document_id)
     try:
-        result = QuizService(client).generate("\n\n".join(notes[:20]), request.count)
+        result = QuizService(client).generate("\n\n".join(notes), request.count)
     except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     with SessionLocal() as session:

@@ -13,8 +13,10 @@ from app.schemas import SearchResult
 class FakeClient:
     def __init__(self, text: str = "rewritten query") -> None:
         self.text = text
+        self.generate_calls: list[dict[str, object]] = []
 
     def generate(self, **kwargs: object) -> SimpleNamespace:
+        self.generate_calls.append(kwargs)
         return SimpleNamespace(text=self.text)
 
     def stream(self, **kwargs: object) -> list[SimpleNamespace]:
@@ -62,3 +64,42 @@ def test_query_rewriting_uses_conversation_history() -> None:
     assert answer_service.rewrite_query("What does the second one mean?", "USER: Explain two concepts.") == (
         "what does the second concept mean?"
     )
+
+
+def test_standalone_follow_up_does_not_make_a_rewrite_call() -> None:
+    client = FakeClient()
+    answer_service = AnswerService(client)
+
+    assert answer_service.rewrite_query(
+        "Explain TCP retransmission.", "USER: Explain IP addressing."
+    ) == "Explain TCP retransmission."
+    assert client.generate_calls == []
+
+
+def test_obvious_contextual_follow_up_is_rewritten() -> None:
+    client = FakeClient("what does TCP retransmission do?")
+    answer_service = AnswerService(client)
+
+    assert answer_service.rewrite_query(
+        "What does it do?", "USER: Explain TCP retransmission."
+    ) == "what does TCP retransmission do?"
+    assert len(client.generate_calls) == 1
+
+
+def test_intent_detection_is_local_and_defaults_to_notes() -> None:
+    client = FakeClient()
+    answer_service = AnswerService(client)
+
+    assert answer_service.classify_intent("Thanks!") == "CASUAL"
+    assert answer_service.classify_intent("Good morning.") == "CASUAL"
+    assert answer_service.classify_intent("Hi, how are you?") == "CASUAL"
+    assert answer_service.classify_intent(
+        "Thanks, can you explain TCP?"
+    ) == "NOTES"
+    assert answer_service.classify_intent(
+        "Hi, can you explain TCP?"
+    ) == "NOTES"
+    assert answer_service.classify_intent(
+        "What is TCP?"
+    ) == "NOTES"
+    assert client.generate_calls == []

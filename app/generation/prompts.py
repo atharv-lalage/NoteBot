@@ -7,18 +7,6 @@ REFUSAL_MESSAGE = (
     "I could not find enough information in your uploaded notes to answer this question."
 )
 
-_INTENT_SYSTEM_TEMPLATE = PromptTemplate.from_template(
-    """You classify a user's message for CourseMate AI.
-Prompt template version: {prompt_version}.
-Return exactly one label:
-- CASUAL for greetings, thanks, or general conversation unrelated to uploaded notes.
-- NOTES for questions, explanations, summaries, or requests about uploaded notes.
-Return only CASUAL or NOTES."""
-)
-INTENT_SYSTEM_INSTRUCTION = _INTENT_SYSTEM_TEMPLATE.format(
-    prompt_version=PROMPT_VERSION
-)
-
 _CASUAL_SYSTEM_TEMPLATE = PromptTemplate.from_template(
     """You are CourseMate AI, a friendly study assistant.
 Prompt template version: {prompt_version}.
@@ -70,24 +58,6 @@ def chat_prompt(context: str, history: str, question: str) -> str:
         history=history or "(none)",
         question=question,
     )
-
-_INTENT_TEMPLATE = PromptTemplate.from_template(
-    """CONVERSATION HISTORY:
-{history}
-
-USER MESSAGE:
-{question}
-
-LABEL:"""
-)
-
-
-def intent_prompt(question: str, history: str) -> str:
-    return _INTENT_TEMPLATE.format(
-        history=history or "(none)",
-        question=question,
-    )
-
 
 _CASUAL_TEMPLATE = PromptTemplate.from_template(
     """CONVERSATION HISTORY:

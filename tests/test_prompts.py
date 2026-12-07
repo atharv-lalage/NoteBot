@@ -1,13 +1,11 @@
 from app.generation.prompts import (
     CASUAL_SYSTEM_INSTRUCTION,
     GROUNDING_SYSTEM_INSTRUCTION,
-    INTENT_SYSTEM_INSTRUCTION,
     PROMPT_VERSION,
     QUERY_REWRITE_SYSTEM_INSTRUCTION,
     REFUSAL_MESSAGE,
     casual_prompt,
     chat_prompt,
-    intent_prompt,
     query_rewrite_prompt,
 )
 
@@ -15,7 +13,6 @@ from app.generation.prompts import (
 def test_prompt_functions_return_strings_with_expected_values() -> None:
     prompts = (
         chat_prompt("document excerpt", "prior conversation", "user question"),
-        intent_prompt("user question", "prior conversation"),
         casual_prompt("user question", "prior conversation"),
         query_rewrite_prompt("user question", "prior conversation"),
     )
@@ -27,19 +24,9 @@ def test_prompt_functions_return_strings_with_expected_values() -> None:
     assert "document excerpt" in prompts[0]
 
 
-def test_intent_prompt_delegates_casual_or_notes_decision_to_model() -> None:
-    prompt = intent_prompt("What are the important concepts?", "")
-
-    assert "USER MESSAGE:" in prompt
-    assert "(none)" in prompt
-    assert "CASUAL" in INTENT_SYSTEM_INSTRUCTION
-    assert "NOTES" in INTENT_SYSTEM_INSTRUCTION
-
-
 def test_empty_history_uses_none_fallback_in_all_prompts() -> None:
     prompts = (
         chat_prompt("context", "", "question"),
-        intent_prompt("question", ""),
         casual_prompt("question", ""),
         query_rewrite_prompt("question", ""),
     )
@@ -51,7 +38,6 @@ def test_system_instructions_preserve_prompt_version_and_grounding_rules() -> No
     assert all(
         f"Prompt template version: {PROMPT_VERSION}." in instruction
         for instruction in (
-            INTENT_SYSTEM_INSTRUCTION,
             CASUAL_SYSTEM_INSTRUCTION,
             GROUNDING_SYSTEM_INSTRUCTION,
             QUERY_REWRITE_SYSTEM_INSTRUCTION,

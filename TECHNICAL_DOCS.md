@@ -73,7 +73,7 @@ flowchart TB
 | `app/api.py` | FastAPI routes, request validation, streaming, response mapping |
 | `app/ingestion/` | PDF validation, page extraction, chunk creation, status transitions |
 | `app/retrieval/` | Gemini embeddings, pgvector search, lexical fallback, neighbor expansion |
-| `app/generation/` | Gemini client isolation, prompts, intent classification, answer generation |
+| `app/generation/` | Gemini client isolation, prompts, lightweight intent routing, answer generation |
 | `app/services/` | Use-case orchestration for chat, summaries, flashcards, and quizzes |
 | `app/repositories.py` | Transactional persistence and version/conversation operations |
 | `app/db_models.py` | SQLAlchemy models and cascade relationships |
@@ -127,12 +127,19 @@ For a question, the retriever:
 2. Searches pgvector for `RETRIEVAL_CANDIDATE_K` candidates.
 3. Filters by the conversation's exact `document_version_id`.
 4. Applies the configured similarity threshold.
-5. Uses meaningful lexical terms as a fallback for direct questions where
-   semantic ranking alone may under-rank an exact definition.
-6. Adds nearby chunks within `RETRIEVAL_NEIGHBOR_WINDOW` while preserving the
-   stronger score of the original match.
+5. Keeps the strongest vector matches first, then fills remaining result slots
+   with a bounded PostgreSQL full-text search fallback.
+6. Adds nearby chunks within `RETRIEVAL_NEIGHBOR_WINDOW` only if result slots
+   remain; neighbors cannot displace vector matches.
 7. Returns at most `RETRIEVAL_TOP_K` useful results.
 8. Deduplicates visible citations by document page.
+
+Lexical search uses English `tsvector`/`websearch_to_tsquery` matching, limited
+to the configured candidate count and the conversation's pinned, ready version.
+A GIN index supports the text search, while a version/page/chunk index supports
+scoped retrieval and neighbor expansion. Chat does not load all chunk text;
+the bounded note-text load is reserved for summary, flashcard, and quiz
+generation.
 
 Default retrieval settings:
 
@@ -156,10 +163,15 @@ later.
 
 `GeminiClient` owns the shared `ChatGoogleGenerativeAI` instance used for text
 generation and the direct Google GenAI client used for embeddings.
-`AnswerService` handles intent classification, query rewriting, grounded
-prompt construction, and streaming. Summary, flashcard, and quiz services
-compose prompt templates, the shared chat model, and `PydanticOutputParser`
-instances to return validated Pydantic outputs.
+`AnswerService` routes only exact, obvious greetings and short social
+acknowledgments to casual chat using a local deterministic check. Other messages
+default to note-grounded retrieval, so study questions are not sent to casual
+chat. Query rewriting uses history only when the question has a contextual
+follow-up reference; otherwise, the original question goes directly to
+retrieval. The original user question is always used to generate the final
+answer. Summary, flashcard, and quiz services compose prompt templates, the
+shared chat model, and `PydanticOutputParser` instances to return validated
+Pydantic outputs.
 
 For grounded questions, the prompt contains:
 
